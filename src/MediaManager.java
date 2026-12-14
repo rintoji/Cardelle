@@ -36,7 +36,7 @@ public class MediaManager {
     private final List<MediaChangeListener> listeners = new ArrayList<>();
     private final Random random = new Random();
     private double hueCursor = random.nextDouble();
-    private File mp3File;
+    private File audioFile;
 
     public void addChangeListener(MediaChangeListener listener) {
         if (listener != null) {
@@ -49,11 +49,15 @@ public class MediaManager {
     }
 
     public File getMp3File() {
-        return mp3File;
+        return audioFile;
+    }
+
+    public File getAudioFile() {
+        return audioFile;
     }
 
     public boolean hasAudio() {
-        return mp3File != null && mp3File.exists() && mp3File.isFile();
+        return audioFile != null && audioFile.exists() && audioFile.isFile();
     }
 
     public boolean hasMedia() {
@@ -138,7 +142,7 @@ public class MediaManager {
 
     public void resetAll() {
         slides.clear();
-        mp3File = null;
+        audioFile = null;
         notifyListeners();
     }
 
@@ -148,7 +152,7 @@ public class MediaManager {
         }
 
         int addedImages = 0;
-        File updatedMp3 = null;
+        File updatedAudio = null;
         int ignored = 0;
 
         for (File file : droppedFiles) {
@@ -164,20 +168,20 @@ public class MediaManager {
             if (isImageFile(name)) {
                 slides.add(new SlideItem(file, null));
                 addedImages++;
-            } else if (isMp3File(name)) {
-                mp3File = file;
-                updatedMp3 = file;
+            } else if (isAudioFile(name)) {
+                audioFile = file;
+                updatedAudio = file;
             } else {
                 System.err.println("[Cardelle] Unsupported extension: " + file.getName());
                 ignored++;
             }
         }
 
-        if (addedImages > 0 || updatedMp3 != null) {
+        if (addedImages > 0 || updatedAudio != null) {
             notifyListeners();
         }
 
-        return buildSummary(addedImages, updatedMp3, ignored);
+        return buildSummary(addedImages, updatedAudio, ignored);
     }
 
     private void notifyListeners() {
@@ -186,25 +190,25 @@ public class MediaManager {
         }
     }
 
-    private String buildSummary(int addedImages, File updatedMp3, int ignored) {
+    private String buildSummary(int addedImages, File updatedAudio, int ignored) {
         List<String> parts = new ArrayList<>();
         if (addedImages > 0) {
             parts.add("+" + addedImages + " image(s) (slides: " + slides.size() + ")");
         }
-        if (updatedMp3 != null) {
-            parts.add("MP3: " + updatedMp3.getName());
+        if (updatedAudio != null) {
+            parts.add("Audio: " + updatedAudio.getName());
         }
         if (parts.isEmpty()) {
             return ignored > 0
-                    ? "Unsupported file(s). Drop images or .mp3 (or Ctrl+N for color card)."
-                    : "Drop images & .mp3, or press Ctrl+N for color card.";
+                    ? "Unsupported file(s). Drop images or audio/video (or Ctrl+N for color card)."
+                    : "Drop images & audio (or a video for its sound), or press Ctrl+N for color card.";
         }
         if (hasMedia()) {
             parts.add("Ready (Ctrl+E to render)");
         } else if (slides.isEmpty()) {
             parts.add("Need image/color card (Ctrl+N)");
         } else {
-            parts.add("Need .mp3");
+            parts.add("Need audio/video");
         }
         if (ignored > 0) {
             parts.add(ignored + " skipped");
@@ -220,7 +224,22 @@ public class MediaManager {
                 || lowerName.endsWith(".gif");
     }
 
-    private boolean isMp3File(String lowerName) {
-        return lowerName.endsWith(".mp3");
+    private boolean isAudioFile(String lowerName) {
+        return lowerName.endsWith(".mp3")
+                || lowerName.endsWith(".wav")
+                || lowerName.endsWith(".m4a")
+                || lowerName.endsWith(".aac")
+                || lowerName.endsWith(".flac")
+                || lowerName.endsWith(".ogg")
+                || lowerName.endsWith(".opus")
+                || lowerName.endsWith(".wma")
+                || lowerName.endsWith(".aiff")
+                || lowerName.endsWith(".aif")
+                || lowerName.endsWith(".mp4")
+                || lowerName.endsWith(".m4v")
+                || lowerName.endsWith(".mov")
+                || lowerName.endsWith(".mkv")
+                || lowerName.endsWith(".webm")
+                || lowerName.endsWith(".avi");
     }
 }

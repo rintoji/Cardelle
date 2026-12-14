@@ -161,7 +161,8 @@ public class TransitionManager {
     }
 
     public String buildFullTrackBlurFilter() {
-        return "boxblur=36:5,setsar=1";
+        // Softer blur so the track still reads but doesn't overpower the cards/logo.
+        return "boxblur=14:2,setsar=1";
     }
 
     public File writeCardelleLogoPng(Path workDir) throws IOException {

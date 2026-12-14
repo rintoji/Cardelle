@@ -20,7 +20,7 @@ import java.util.function.Consumer;
 
 public class Visuals {
 
-    private static final double SECONDS_PER_SLIDE = 2.5;
+    private static final double SECONDS_PER_SLIDE = 4.0;
     private static final int HOLD_BEFORE_FADE_MS = 3000;
     private static final int FADE_TICK_MS = 30;
     private static final float FADE_STEP = 0.05f;
@@ -488,7 +488,7 @@ public class Visuals {
                         return;
                     }
                     JFileChooser chooser = new JFileChooser();
-                    chooser.setDialogTitle("Open images and an MP3");
+                    chooser.setDialogTitle("Open images and audio/video (sound used)");
                     chooser.setMultiSelectionEnabled(true);
                     chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
                     int result = chooser.showOpenDialog(frame);
@@ -537,7 +537,7 @@ public class Visuals {
                     triggerRenderWithOptions(
                             isRendering, mediaManager, videoRenderer,
                             nameOverlay, layoutLayers, statusLabel, progressBar,
-                            false, includeLogo.get()
+                            false, includeLogo.get(), settings.card
                     );
                 }
             });
@@ -549,7 +549,7 @@ public class Visuals {
                     triggerRenderWithOptions(
                             isRendering, mediaManager, videoRenderer,
                             nameOverlay, layoutLayers, statusLabel, progressBar,
-                            true, includeLogo.get()
+                            true, includeLogo.get(), settings.card
                     );
                 }
             });
@@ -582,19 +582,20 @@ public class Visuals {
             JLabel statusLabel,
             BlackProgressBar progressBar,
             boolean blurTrack,
-            boolean withLogo
+            boolean withLogo,
+            Color backgroundColor
     ) {
         if (isRendering.get()) {
             statusLabel.setText("Already rendering...");
             return;
         }
         if (!mediaManager.hasMedia()) {
-            statusLabel.setText("Add slides (or Ctrl+N) + .mp3 first.");
+            statusLabel.setText("Add slides (or Ctrl+N) + audio/video first.");
             return;
         }
 
         List<MediaManager.SlideItem> slidesSnapshot = mediaManager.getSlides();
-        File mp3Snapshot = mediaManager.getMp3File();
+        File audioSnapshot = mediaManager.getAudioFile();
 
         layoutLayers.run();
         nameOverlay.openEmpty(enteredName -> {
@@ -603,18 +604,19 @@ public class Visuals {
                 return;
             }
 
-            File outputFile = videoRenderer.resolveOutputFile(slidesSnapshot, mp3Snapshot, enteredName);
+            File outputFile = videoRenderer.resolveOutputFile(slidesSnapshot, audioSnapshot, enteredName);
             progressBar.setProgress(0.02);
 
             new Thread(() -> {
                 try {
                     videoRenderer.render(
                             slidesSnapshot,
-                            mp3Snapshot,
+                            audioSnapshot,
                             outputFile,
                             SECONDS_PER_SLIDE,
                             blurTrack,
                             withLogo,
+                            backgroundColor,
                             (msg, prog) -> SwingUtilities.invokeLater(() -> {
                                 statusLabel.setText(msg);
                                 progressBar.setProgress(prog);
@@ -883,13 +885,13 @@ public class Visuals {
             JTextArea text = new JTextArea(
                     "Ctrl+H      Help / Pin / Close\n"
                             + "Ctrl+P      Customize theme / logo\n"
-                            + "Ctrl+O      Open image / MP3 files\n"
+                            + "Ctrl+O      Open images / audio / video\n"
                             + "Ctrl+N      Unique color card\n"
-                            + "Ctrl+V      Paste image / MP3\n"
+                            + "Ctrl+V      Paste image / audio / video\n"
                             + "Ctrl+L      Toggle Cardelle logo\n"
                             + "Right-Click Delete card\n"
                             + "Left-Drag   Reorder & tilt card\n"
-                            + "Ctrl+X      Reset deck & MP3\n"
+                            + "Ctrl+X      Reset deck & audio\n"
                             + "Ctrl+E      Name video & render\n"
                             + "Ctrl+B      Render w/ full blur"
             );

@@ -1,14 +1,20 @@
+import javax.imageio.ImageIO;
 import java.awt.Color;
+import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class VideoRenderer {
 
@@ -27,7 +33,7 @@ public class VideoRenderer {
         return transitionManager;
     }
 
-    public File resolveOutputFile(List<MediaManager.SlideItem> slides, File mp3File, String requestedName) {
+    public File resolveOutputFile(List<MediaManager.SlideItem> slides, File audioFile, String requestedName) {
         String raw = (requestedName == null) ? "" : requestedName.trim();
         String cleaned = raw.replaceAll("[/\\\\]+", "_").replaceAll("[^a-zA-Z0-9._\\- ]", "_").trim();
         if (cleaned.isEmpty()) {
@@ -44,8 +50,8 @@ public class VideoRenderer {
         if (Files.isDirectory(videosDir)) {
             return videosDir.resolve(cleaned).toFile();
         }
-        if (mp3File != null && mp3File.getParentFile() != null && mp3File.getParentFile().isDirectory()) {
-            return new File(mp3File.getParentFile(), cleaned);
+        if (audioFile != null && audioFile.getParentFile() != null && audioFile.getParentFile().isDirectory()) {
+            return new File(audioFile.getParentFile(), cleaned);
         }
         if (slides != null) {
             for (MediaManager.SlideItem item : slides) {
@@ -61,9 +67,9 @@ public class VideoRenderer {
         return new File(cleaned);
     }
 
-    public double probeAudioDurationSeconds(File mp3File) throws Exception {
-        if (mp3File == null || !mp3File.exists() || !mp3File.isFile()) {
-            throw new IllegalArgumentException("A valid MP3 file is required.");
+    public double probeAudioDurationSeconds(File audioFile) throws Exception {
+        if (audioFile == null || !audioFile.exists() || !audioFile.isFile()) {
+            throw new IllegalArgumentException("A valid audio or video file is required.");
         }
 
         ProcessBuilder pb = new ProcessBuilder(
@@ -71,7 +77,7 @@ public class VideoRenderer {
                 "-v", "error",
                 "-show_entries", "format=duration",
                 "-of", "default=noprint_wrappers=1:nokey=1",
-                mp3File.getAbsolutePath()
+                audioFile.getAbsolutePath()
         );
         pb.redirectErrorStream(true);
 
@@ -96,228 +102,146 @@ public class VideoRenderer {
 
     public void render(
             List<MediaManager.SlideItem> slides,
-            File mp3File,
+            File audioFile,
             File outputFile,
             double secondsPerSlide,
             RenderListener listener
     ) throws Exception {
-        render(slides, mp3File, outputFile, secondsPerSlide, false, false, listener);
+        render(slides, audioFile, outputFile, secondsPerSlide, false, false, listener);
     }
 
     public void render(
             List<MediaManager.SlideItem> slides,
-            File mp3File,
+            File audioFile,
             File outputFile,
             double secondsPerSlide,
             boolean blurTrack,
             RenderListener listener
     ) throws Exception {
-        render(slides, mp3File, outputFile, secondsPerSlide, blurTrack, false, listener);
+        render(slides, audioFile, outputFile, secondsPerSlide, blurTrack, false, listener);
     }
 
     public void render(
             List<MediaManager.SlideItem> slides,
-            File mp3File,
+            File audioFile,
             File outputFile,
             double secondsPerSlide,
             boolean blurTrack,
             boolean includeLogo,
             RenderListener listener
     ) throws Exception {
+        render(slides, audioFile, outputFile, secondsPerSlide, blurTrack, includeLogo, null, listener);
+    }
+
+    public void render(
+            List<MediaManager.SlideItem> slides,
+            File audioFile,
+            File outputFile,
+            double secondsPerSlide,
+            boolean blurTrack,
+            boolean includeLogo,
+            Color backgroundColor,
+            RenderListener listener
+    ) throws Exception {
         if (slides == null || slides.isEmpty()) {
             throw new IllegalArgumentException("Add images or color cards (Ctrl+N) before rendering.");
         }
-        if (mp3File == null || !mp3File.exists()) {
-            throw new IllegalArgumentException("An MP3 file is required to render.");
+        if (audioFile == null || !audioFile.exists()) {
+            throw new IllegalArgumentException("An audio or video file is required to render.");
         }
         if (outputFile == null) {
             throw new IllegalArgumentException("Output MP4 file path is required.");
         }
 
-        emit(listener, "Measuring MP3 length...", 0.04);
-        double audioDuration = probeAudioDurationSeconds(mp3File);
+        emit(listener, "Measuring audio length...", 0.04);
+        double audioDuration = probeAudioDurationSeconds(audioFile);
         double slideDur = Math.max(1.0, secondsPerSlide);
-        double xfadeDur = Math.min(transitionManager.getTransitionDuration(), slideDur * 0.35);
-        double step = Math.max(0.4, slideDur - xfadeDur);
-
-        int totalSlices = Math.max(1, (int) Math.ceil((audioDuration - xfadeDur) / step) + 1);
-        double clipDur = slideDur + xfadeDur;
+        int totalSlides = Math.max(1, (int) Math.ceil(audioDuration / slideDur));
+        Color bg = (backgroundColor != null) ? backgroundColor : new Color(26, 26, 30);
 
         Path workDir = Files.createTempDirectory("cardelle_render_");
-        List<File> clipFiles = new ArrayList<>(totalSlices);
-        List<TransitionManager.EditorTransition> transitions = new ArrayList<>();
-
         try {
-            for (int i = 0; i < totalSlices; i++) {
-                MediaManager.SlideItem item = slides.get(i % slides.size());
-                File clipFile = workDir.resolve(String.format(Locale.ROOT, "clip_%03d.mp4", i)).toFile();
-
-                if (i > 0) {
-                    transitions.add(transitionManager.nextRandomTransition());
-                }
-
-                double prepProg = 0.05 + 0.45 * ((double) i / totalSlices);
-                emit(listener, String.format(
-                        Locale.ROOT,
-                        "Slide %d/%d (%s)%s%s...",
-                        i + 1, totalSlices, item.displayName(),
-                        blurTrack ? " [Blur]" : "",
-                        includeLogo ? " [Logo]" : ""
-                ), prepProg);
-
-                if (item.isColorCard()) {
-                    renderColorClip(item.solidColor(), clipFile, clipDur);
-                } else {
-                    File img = item.imageFile();
-                    if (img == null || !img.exists()) {
-                        throw new IllegalStateException("Missing image file: " + img);
-                    }
-                    renderImageClip(img, clipFile, clipDur);
-                }
-                clipFiles.add(clipFile);
-            }
-
             if (outputFile.getParentFile() != null) {
                 Files.createDirectories(outputFile.getParentFile().toPath());
             }
 
-            File assembledVideo;
-            if (clipFiles.size() == 1) {
-                assembledVideo = clipFiles.get(0);
-            } else {
-                int batchSize = 8;
-                List<File> batchOutputs = new ArrayList<>();
-                int totalBatches = Math.max(1, (int) Math.ceil((double) clipFiles.size() / (batchSize - 1)));
-
-                int idx = 0;
-                int batchNum = 0;
-                while (idx < clipFiles.size()) {
-                    int end = Math.min(clipFiles.size(), idx + batchSize);
-                    List<File> subClips = clipFiles.subList(idx, end);
-                    List<TransitionManager.EditorTransition> subTrans = new ArrayList<>();
-                    for (int k = idx; k < end - 1; k++) {
-                        subTrans.add(transitions.get(k));
-                    }
-
-                    File batchOut = workDir.resolve(String.format(Locale.ROOT, "batch_%02d.mp4", batchNum)).toFile();
-                    double batchProg = 0.50 + 0.30 * ((double) (batchNum + 1) / totalBatches);
-                    batchNum++;
-                    emit(listener, String.format(Locale.ROOT, "Transitions batch %d/%d...", batchNum, totalBatches), batchProg);
-
-                    if (subClips.size() == 1) {
-                        Files.copy(subClips.get(0).toPath(), batchOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    } else {
-                        runXfadeBatch(subClips, subTrans, clipDur, xfadeDur, batchOut);
-                    }
-                    batchOutputs.add(batchOut);
-
-                    idx = (end >= clipFiles.size()) ? clipFiles.size() : end - 1;
-                }
-
-                emit(listener, "Joining transitions...", 0.84);
-                File concatFile = createConcatList(workDir, batchOutputs);
-                assembledVideo = workDir.resolve("assembled.mp4").toFile();
-                List<String> concatCmd = List.of(
-                        "ffmpeg", "-y",
-                        "-f", "concat",
-                        "-safe", "0",
-                        "-i", concatFile.getAbsolutePath(),
-                        "-c:v", "copy",
-                        assembledVideo.getAbsolutePath()
-                );
-                runCommand(concatCmd);
-            }
+            emit(listener, "Rendering 3D cards...", 0.08);
+            File assembledVideo = workDir.resolve("assembled.mp4").toFile();
+            render3dCardVideo(slides, assembledVideo, audioDuration, slideDur, totalSlides, bg, blurTrack, includeLogo, listener);
 
             File logoFile = includeLogo ? transitionManager.writeCardelleLogoPng(workDir) : null;
 
-            emit(listener, "Finishing video + muxing MP3...", 0.92);
-            muxFinalOutput(assembledVideo, mp3File, logoFile, outputFile, audioDuration, blurTrack);
+            emit(listener, "Finishing video + muxing audio...", 0.92);
+            muxFinalOutput(assembledVideo, audioFile, logoFile, outputFile, audioDuration, blurTrack);
 
             emit(listener, "Saved: " + outputFile.getAbsolutePath()
                     + (blurTrack ? " [Full Blur]" : "")
                     + (includeLogo ? " [Cardelle Logo]" : "")
-                    + " • " + transitionManager.describeTransitions(transitions), 1.0);
+                    + " • 3D card showcase (" + totalSlides + " cards)", 1.0);
         } finally {
             cleanupTempDir(workDir);
         }
     }
 
-    private void renderImageClip(File image, File outClip, double durationSeconds) throws Exception {
-        String vf = transitionManager.buildImageFilterGraph();
-        List<String> cmd = List.of(
-                "ffmpeg", "-y",
-                "-loop", "1",
-                "-i", image.getAbsolutePath(),
-                "-t", String.format(Locale.ROOT, "%.3f", durationSeconds),
-                "-vf", vf,
-                "-c:v", "libx264",
-                "-preset", "fast",
-                "-crf", "18",
-                "-pix_fmt", "yuv420p",
-                "-an",
-                outClip.getAbsolutePath()
-        );
-        runCommand(cmd);
-    }
-
-    private void renderColorClip(Color color, File outClip, double durationSeconds) throws Exception {
-        String fc = transitionManager.buildColorCardFilterGraph(color, durationSeconds);
-        List<String> cmd = List.of(
-                "ffmpeg", "-y",
-                "-filter_complex", fc,
-                "-t", String.format(Locale.ROOT, "%.3f", durationSeconds),
-                "-c:v", "libx264",
-                "-preset", "fast",
-                "-crf", "18",
-                "-pix_fmt", "yuv420p",
-                "-an",
-                outClip.getAbsolutePath()
-        );
-        runCommand(cmd);
-    }
-
-    private void runXfadeBatch(
-            List<File> clips,
-            List<TransitionManager.EditorTransition> batchTransitions,
-            double clipDur,
-            double xfadeDur,
-            File outFile
+    /**
+     * Renders the full "3D card showcase" video by streaming raw frames to ffmpeg.
+     * Cards play in order and loop until the audio ends. The first card flies in and
+     * the final card flies out for a clean intro/outro.
+     */
+    private void render3dCardVideo(
+            List<MediaManager.SlideItem> slides,
+            File outFile,
+            double audioDuration,
+            double slideDur,
+            int totalSlides,
+            Color background,
+            boolean blurTrack,
+            boolean includeLogo,
+            RenderListener listener
     ) throws Exception {
+        int width = transitionManager.getWidth();
+        int height = transitionManager.getHeight();
+        int fps = 30;
+        int framesPerSlide = Math.max(1, (int) Math.round(slideDur * fps));
+        int totalFrames = Math.max(1, (int) Math.ceil(audioDuration * fps));
+        int transitionFrames = Math.max(10, Math.min(framesPerSlide / 3, (int) Math.round(fps * 0.55))); // smooth handoff
+        int introFrames = Math.min((int) Math.round(fps * 0.9), Math.max(12, totalFrames / 4));
+        int outroFrames = Math.min((int) Math.round(fps * 0.9), Math.max(12, totalFrames / 4));
+
+        // Preload source images once.
+        List<BufferedImage> sources = new ArrayList<>(slides.size());
+        for (MediaManager.SlideItem item : slides) {
+            if (item.isColorCard()) {
+                sources.add(null);
+            } else {
+                File imgFile = item.imageFile();
+                if (imgFile == null || !imgFile.exists()) {
+                    throw new IllegalStateException("Missing image file: " + imgFile);
+                }
+                BufferedImage src = ImageIO.read(imgFile);
+                if (src == null) {
+                    throw new IllegalStateException("Unsupported image file: " + imgFile);
+                }
+                sources.add(src);
+            }
+        }
+
+        // Pipe raw RGB frames to ffmpeg.
         List<String> cmd = new ArrayList<>();
         cmd.add("ffmpeg");
         cmd.add("-y");
-        for (File c : clips) {
-            cmd.add("-i");
-            cmd.add(c.getAbsolutePath());
-        }
-
-        StringBuilder fc = new StringBuilder();
-        String prev = "[0:v]";
-        double offset = Math.max(0.1, clipDur - xfadeDur);
-
-        for (int i = 1; i < clips.size(); i++) {
-            String next = "[" + i + ":v]";
-            String out = (i == clips.size() - 1) ? "[vout]" : "[vx" + i + "]";
-            String tr = batchTransitions.get(i - 1).getFfmpegXfade();
-
-            fc.append(prev)
-                    .append(next)
-                    .append(String.format(
-                            Locale.ROOT,
-                            "xfade=transition=%s:duration=%.3f:offset=%.3f",
-                            tr, xfadeDur, offset
-                    ))
-                    .append(out)
-                    .append(";\n");
-
-            prev = out;
-            offset += Math.max(0.1, clipDur - xfadeDur);
-        }
-
-        cmd.add("-filter_complex");
-        cmd.add(fc.toString());
-        cmd.add("-map");
-        cmd.add("[vout]");
+        cmd.add("-f");
+        cmd.add("rawvideo");
+        cmd.add("-vcodec");
+        cmd.add("rawvideo");
+        cmd.add("-pix_fmt");
+        cmd.add("rgb24");
+        cmd.add("-s");
+        cmd.add(width + "x" + height);
+        cmd.add("-r");
+        cmd.add(String.valueOf(fps));
+        cmd.add("-i");
+        cmd.add("-");
         cmd.add("-c:v");
         cmd.add("libx264");
         cmd.add("-preset");
@@ -329,12 +253,199 @@ public class VideoRenderer {
         cmd.add("-an");
         cmd.add(outFile.getAbsolutePath());
 
-        runCommand(cmd);
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+
+        StringBuilder log = new StringBuilder();
+        Thread logThread = new Thread(() -> {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (log.length() < 4000) {
+                        log.append(line).append('\n');
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }, "cardelle-ffmpeg-log");
+        logThread.setDaemon(true);
+        logThread.start();
+
+        int[] pixels = new int[width * height];
+        byte[] rgb = new byte[width * height * 3];
+        BufferedImage frameImage = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+
+        try (OutputStream os = process.getOutputStream()) {
+            for (int frame = 0; frame < totalFrames; frame++) {
+                int slideIndex = (frame / framesPerSlide) % slides.size();
+                int localFrame = frame % framesPerSlide;
+                double t = (double) localFrame / Math.max(1, framesPerSlide); // 0..1 within the card's slot
+
+                // Slower, readable tilt motion.
+                double baseNx = 0.55 * Math.sin(2.0 * Math.PI * (t * 0.75 + slideIndex * 0.13));
+                double baseNy = 0.32 * Math.cos(2.0 * Math.PI * (t * 0.60 + 0.10));
+
+                java.awt.Graphics2D g = frameImage.createGraphics();
+                g.setColor(background != null ? background : new Color(26, 26, 30));
+                g.fillRect(0, 0, width, height);
+
+                // Smooth handoff: outgoing card drifts left/fades while next drifts in from right.
+                boolean inTransition = localFrame >= (framesPerSlide - transitionFrames)
+                        && (frame + (framesPerSlide - localFrame)) < totalFrames; // not past the very end
+                if (inTransition) {
+                    int nextIndex = (slideIndex + 1) % slides.size();
+                    double p = (double) (localFrame - (framesPerSlide - transitionFrames)) / Math.max(1, transitionFrames);
+                    double e = easeInOut(p);
+
+                    drawCardAt(g, slides.get(slideIndex), sources.get(slideIndex), width, height,
+                            baseNx, baseNy, t,
+                            -e * width * 0.28, e * height * 0.02, 1.0 - e * 0.06, -e * 5.0, (float) (1.0 - e));
+
+                    // Incoming card uses its own early motion.
+                    double tNext = 0.0;
+                    double nxNext = 0.55 * Math.sin(2.0 * Math.PI * (tNext * 0.75 + nextIndex * 0.13));
+                    double nyNext = 0.32 * Math.cos(2.0 * Math.PI * (tNext * 0.60 + 0.10));
+                    drawCardAt(g, slides.get(nextIndex), sources.get(nextIndex), width, height,
+                            nxNext + (1.0 - e) * 0.25, nyNext, tNext,
+                            (1.0 - e) * width * 0.28, (1.0 - e) * -height * 0.02, 0.94 + e * 0.06, (1.0 - e) * 5.0, (float) e);
+                } else {
+                    drawCardAt(g, slides.get(slideIndex), sources.get(slideIndex), width, height,
+                            baseNx, baseNy, t, 0, 0, 1.0, 0.0, 1.0f);
+                }
+
+                // Intro: first card flies in and "drops" into place.
+                if (frame < introFrames) {
+                    double p = 1.0 - ((double) frame / Math.max(1, introFrames)); // 1 -> 0
+                    double e = easeOutCubic(p);
+                    // redraw only the first card with an offset/scale for a clean intro
+                    g.setColor(background != null ? background : new Color(26, 26, 30));
+                    g.fillRect(0, 0, width, height);
+                    double introScale = 0.82 + (1.0 - e) * 0.18;
+                    float introAlpha = (float) Math.max(0.0, Math.min(1.0, 1.0 - (e * 0.85)));
+                    drawCardAt(g, slides.get(slideIndex), sources.get(slideIndex), width, height,
+                            baseNx + e * 0.35, baseNy - e * 0.25, t,
+                            -e * width * 0.10, -e * height * 0.75, introScale, -10.0 * e, introAlpha);
+                }
+
+                // Outro: last shown card flies out.
+                int framesFromEnd = totalFrames - 1 - frame;
+                if (framesFromEnd < outroFrames) {
+                    double p = 1.0 - ((double) framesFromEnd / Math.max(1, outroFrames)); // 1 -> 0
+                    double e = easeInCubic(p);
+                    g.setColor(background != null ? background : new Color(26, 26, 30));
+                    g.fillRect(0, 0, width, height);
+                    drawCardAt(g, slides.get(slideIndex), sources.get(slideIndex), width, height,
+                            baseNx - e * 0.35, baseNy + e * 0.15, t,
+                            e * width * 0.18, -e * height * 0.75, 1.0 - e * 0.18, 10.0 * e, (float) (1.0 - e));
+                }
+
+                g.dispose();
+
+                writeRgb24(frameImage, pixels, rgb, os);
+
+                if (frame % Math.max(1, fps / 2) == 0 || frame == totalFrames - 1) {
+                    double prog = 0.08 + 0.80 * ((double) (frame + 1) / totalFrames);
+                    emit(listener, String.format(
+                            Locale.ROOT,
+                            "Rendering card %d/%d (%s)%s%s...",
+                            (frame / framesPerSlide) + 1,
+                            totalSlides,
+                            slides.get(slideIndex).displayName(),
+                            blurTrack ? " [Blur]" : "",
+                            includeLogo ? " [Logo]" : ""
+                    ), prog);
+                }
+            }
+        } catch (IOException io) {
+            // If ffmpeg died early, surface its log below.
+        }
+
+        int exitCode = process.waitFor();
+        try {
+            logThread.join(2000);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        if (exitCode != 0) {
+            throw new IllegalStateException("FFmpeg exited with code " + exitCode + ":\n" + log);
+        }
+    }
+
+    private void drawCardAt(
+            java.awt.Graphics2D g,
+            MediaManager.SlideItem item,
+            BufferedImage src,
+            int width,
+            int height,
+            double nx,
+            double ny,
+            double t,
+            double offsetX,
+            double offsetY,
+            double scale,
+            double rotDeg,
+            float alpha
+    ) {
+        double shine = (t * 0.9);
+        if (shine < 0) shine = 0;
+        if (shine > 1) shine = 1;
+        Cards.drawCard(g, src, item.solidColor(), width, height, nx, ny, shine, offsetX, offsetY, scale, rotDeg, alpha);
+    }
+
+    private static double easeInOut(double p) {
+        double x = Math.max(0.0, Math.min(1.0, p));
+        return x * x * (3.0 - 2.0 * x);
+    }
+
+    private static double easeOutCubic(double p) {
+        double x = Math.max(0.0, Math.min(1.0, p));
+        double inv = 1.0 - x;
+        return 1.0 - inv * inv * inv;
+    }
+
+    private static double easeInCubic(double p) {
+        double x = Math.max(0.0, Math.min(1.0, p));
+        return x * x * x;
+    }
+
+    private void applyEdgeFade(BufferedImage frame, int localFrame, int framesPerSlide, int fps, Color bg) {
+        int fadeFrames = Math.max(4, Math.min(framesPerSlide / 6, fps / 5)); // ~0.2s, capped
+        int distFromStart = localFrame;
+        int distFromEnd = framesPerSlide - 1 - localFrame;
+        int dist = Math.min(distFromStart, distFromEnd);
+        if (dist >= fadeFrames) {
+            return;
+        }
+        float alpha = 1.0f - ((float) dist / (float) fadeFrames); // 1 at edge, 0 at fadeFrames
+        alpha = Math.max(0f, Math.min(1f, alpha * 0.85f));
+        if (alpha <= 0f) {
+            return;
+        }
+        java.awt.Graphics2D g = frame.createGraphics();
+        g.setColor(new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), Math.round(alpha * 255)));
+        g.fillRect(0, 0, frame.getWidth(), frame.getHeight());
+        g.dispose();
+    }
+
+    private void writeRgb24(BufferedImage frame, int[] pixels, byte[] rgb, OutputStream os) throws IOException {
+        int w = frame.getWidth();
+        int h = frame.getHeight();
+        frame.getRGB(0, 0, w, h, pixels, 0, w);
+        int j = 0;
+        for (int i = 0; i < pixels.length; i++) {
+            int p = pixels[i];
+            rgb[j++] = (byte) ((p >> 16) & 0xFF);
+            rgb[j++] = (byte) ((p >> 8) & 0xFF);
+            rgb[j++] = (byte) (p & 0xFF);
+        }
+        os.write(rgb);
     }
 
     private void muxFinalOutput(
             File videoClip,
-            File mp3File,
+            File audioFile,
             File logoFile,
             File outputFile,
             double audioDuration,
@@ -346,7 +457,7 @@ public class VideoRenderer {
         cmd.add("-i");
         cmd.add(videoClip.getAbsolutePath());
         cmd.add("-i");
-        cmd.add(mp3File.getAbsolutePath());
+        cmd.add(audioFile.getAbsolutePath());
 
         boolean hasLogo = (logoFile != null && logoFile.exists());
         if (hasLogo) {
@@ -362,11 +473,20 @@ public class VideoRenderer {
         cmd.add(String.format(Locale.ROOT, "%.3f", audioDuration));
 
         if (hasLogo) {
+            double fadeDur = Math.min(3.0, Math.max(1.2, audioDuration / 4.0));
+            double fadeOutStart = Math.max(0.0, audioDuration - fadeDur);
             String baseFilter = blurTrack
                     ? "[0:v]" + transitionManager.buildFullTrackBlurFilter() + "[vbase]"
                     : "[0:v]setsar=1[vbase]";
+            String logoFilter = String.format(
+                    Locale.ROOT,
+                    ";[2:v]format=rgba,scale=180:-1:flags=lanczos,"
+                            + "fade=t=in:st=0:d=%.3f:alpha=1,"
+                            + "fade=t=out:st=%.3f:d=%.3f:alpha=1[logo];",
+                    fadeDur, fadeOutStart, fadeDur
+            );
             String fc = baseFilter
-                    + ";[2:v]format=rgba, scale=180:-1:flags=lanczos[logo];"
+                    + logoFilter
                     + "[vbase][logo]overlay=(W-w)/2:(H-h)/2:format=auto,setsar=1[vfinal]";
             cmd.add("-filter_complex");
             cmd.add(fc);

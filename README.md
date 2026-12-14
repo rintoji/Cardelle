@@ -63,15 +63,23 @@ Read it left to right: **card → elle**. Cards go in on one side, a track goes 
 
 That little transformation is the reason for every feature below: the cards are the input, the music sets the pace, and Cardelle is what happens in between.
 
+### Output demo
+
+<video src="docs/cards-demo.mp4" controls playsinline preload="metadata" width="100%"></video>
+
+*Rendered by Cardelle — 3D card showcase synced to audio (use the player controls for timeline, play/pause, volume, and fullscreen).*
+
+If the inline player doesn't load on your viewer, [open/download the demo video](docs/cards-demo.mp4).
+
 ## Downloads
 
-Grab the latest build from the [releases page](https://github.com/rintoji/Cardelle/releases/latest), or jump straight to the current alpha (`v0.1.2-alpha`):
+Grab the latest build from the [releases page](https://github.com/rintoji/Cardelle/releases/latest), or jump straight to the current alpha (`v1.0.0`):
 
 | Platform | File | What you need |
 | --- | --- | --- |
-| Linux | [Cardelle-x86_64.AppImage](https://github.com/rintoji/Cardelle/releases/download/v0.1.2-alpha/Cardelle-x86_64.AppImage) | Nothing — Java **and FFmpeg** are bundled. On older distros you may need `fuse2` for AppImages. |
-| Windows | [Cardelle.exe](https://github.com/rintoji/Cardelle/releases/download/v0.1.2-alpha/Cardelle.exe) | Nothing — a Windows JRE **and FFmpeg** are bundled and unpack on first launch. |
-| Anywhere | [Cardelle.jar](https://github.com/rintoji/Cardelle/releases/download/v0.1.2-alpha/Cardelle.jar) | Java 17+ **and FFmpeg/FFprobe** on your `PATH`. The logo is baked into the jar. |
+| Linux | [Cardelle-x86_64.AppImage](https://github.com/rintoji/Cardelle/releases/download/v1.0.0/Cardelle-x86_64.AppImage) | Nothing — Java **and FFmpeg** are bundled. On older distros you may need `fuse2` for AppImages. |
+| Windows | [Cardelle.exe](https://github.com/rintoji/Cardelle/releases/download/v1.0.0/Cardelle.exe) | Nothing — a Windows JRE **and FFmpeg** are bundled and unpack on first launch. |
+| Anywhere | [Cardelle.jar](https://github.com/rintoji/Cardelle/releases/download/v1.0.0/Cardelle.jar) | Java 17+ **and FFmpeg/FFprobe** on your `PATH`. The logo is baked into the jar. |
 
 **Linux**
 
@@ -96,13 +104,13 @@ java -jar Cardelle.jar
 
 ## Features
 
-- **Drop it in** — drag image files and one MP3 onto the window, paste from the clipboard with `Ctrl+V`, or use the file picker with `Ctrl+O` if Windows blocks dragging.
+- **Drop it in** — drag image files and one audio track (or a video whose sound you want) onto the window, paste from the clipboard with `Ctrl+V`, or use the file picker with `Ctrl+O` if Windows blocks dragging.
 - **Color cards** — `Ctrl+N` adds a generated color card. Hues are spread with a golden-angle walk so neighbors never collapse into the same shade of pink.
 - **A deck you can touch** — short decks sit centered in the window; longer ones become a scrollable strip. Left-drag to reorder with animated reflow and a subtle tilt, right-click to remove a card, and hover for a moving shine.
-- **25 transitions** — slides, wipes, pushes, reveals, blurs, pixelize, shutters, and more. FFmpeg `xfade` transitions are picked randomly without repeating the last one.
-- **Music-synced output** — the MP3 duration is measured first, then slide lengths are calculated so the video lands with the track. Renders at **1280×720, 60 fps**.
+- **3D card video** — each card is rendered with a 3D tilt/shine presentation, plays in order, and loops to fill the soundtrack. The first card flies in, and the last card flies out.
+- **Music-synced output** — the audio length is measured first, so the video lands with the track. Common audio formats (mp3/wav/m4a/aac/flac/ogg/opus/...) and video files (mp4/mov/mkv/webm/...) are accepted for audio. Renders at **1280×720, 30 fps**.
 - **Make it yours** — `Ctrl+P` opens an in-app panel (the same translucent style as help) to recolor the main panel, card panel, and accent, or swap the logo for your own image. There’s a reset for each color, the logo, or everything at once.
-- **Optional logo watermark** — `Ctrl+L` toggles the Cardelle logo, embedded in every build, in the center of the final video. Your custom logo and colors are saved and survive deck resets and restarts.
+- **Optional logo watermark** — `Ctrl+L` toggles the Cardelle logo, embedded in every build, in the center of the final video. The logo fades in and out for a softer look. Your custom logo and colors are saved and survive deck resets and restarts.
 - **Full blur mode** — `Ctrl+B` renders with a soft blur over the whole track, for use as a background layer.
 - **No guesswork** — live progress bar, a small self-hiding help overlay (`Ctrl+H`), and the finished video opens automatically when rendering completes.
 
@@ -144,13 +152,13 @@ The release builds are produced with a bundled runtime: `jlink` for the AppImage
 
 1. Launch the app.
 2. Drop images onto the window, or press `Ctrl+V` to paste files.
-3. Drop a single `.mp3` onto the window — this becomes the soundtrack.
+3. Drop a single audio file (or a video — Cardelle will use its sound) onto the window.
 4. Add color cards with `Ctrl+N` if you want breathing room between images.
 5. Reorder by dragging, delete with right-click.
 6. Press `Ctrl+P` to customize colors or use your own logo, then close it with `Ctrl+P` again.
 7. Toggle the logo watermark with `Ctrl+L` (off by default, unless you just picked a custom logo).
 8. Press `Ctrl+E` for a normal render, or `Ctrl+B` for the blurred version.
-9. Name the video, then let it cook. The result is saved to `~/Videos` when that folder exists, otherwise next to your MP3, and opens automatically.
+9. Name the video, then let it cook. The result is saved to `~/Videos` when that folder exists, otherwise next to your audio file, and opens automatically.
 
 ## Controls
 
@@ -158,11 +166,11 @@ The release builds are produced with a bundled runtime: `jlink` for the AppImage
 | --- | --- |
 | `Ctrl+H` | Show / pin / close the help overlay |
 | `Ctrl+P` | Open / close the in-app customization panel |
-| `Ctrl+O` | Open images / MP3 with a file picker |
+| `Ctrl+O` | Open images / audio / video with a file picker |
 | `Ctrl+N` | Add a unique color card |
-| `Ctrl+V` | Paste images or an MP3 from the clipboard |
+| `Ctrl+V` | Paste images or an audio/video file from the clipboard |
 | `Ctrl+L` | Toggle the Cardelle logo watermark |
-| `Ctrl+X` | Reset the deck and MP3 |
+| `Ctrl+X` | Reset the deck and audio |
 | `Ctrl+E` | Name the video and render |
 | `Ctrl+B` | Name the video and render with full blur |
 | Left-drag | Reorder cards (with tilt) |
@@ -173,11 +181,11 @@ The release builds are produced with a bundled runtime: `jlink` for the AppImage
 
 A render runs in a dedicated thread so the UI stays responsive:
 
-1. `ffprobe` reads the MP3 length.
-2. Each slide is rendered to a temporary frame at 1280×720.
-3. Frames are chained with FFmpeg `xfade` filters using a randomly chosen transition for each cut.
-4. The selected logo (if enabled) is composited over the center of the video.
-5. Everything is muxed with the original MP3 into the final `.mp4`.
+1. `ffprobe` reads the audio length (from an audio file or a video's soundtrack).
+2. Each card is rendered frame-by-frame at 1280×720 with the 3D tilt/shine effect.
+3. Cards play in order (and loop to the track length) with smooth eased handoffs, plus an intro fly-in and outro fly-out.
+4. The selected logo (if enabled) is composited and faded in/out.
+5. Everything is muxed with the original audio into the final `.mp4`.
 
 Temporary files are cleaned up when the render finishes.
 
@@ -190,7 +198,7 @@ Temporary files are cleaned up when the render finishes.
 │   ├── Cards.java             # tilting, shine-y card component
 │   ├── CustomizeOverlay.java  # in-app theme / logo panel
 │   ├── AppSettings.java       # persisted color + logo preferences
-│   ├── MediaManager.java      # slide list, color generation, MP3 state
+│   ├── MediaManager.java      # slide list, color generation, audio state
 │   ├── DropSystem.java        # drag & drop file handling
 │   ├── TransitionManager.java # transition catalog + logo handling
 │   ├── VideoRenderer.java     # FFmpeg pipeline and progress reporting

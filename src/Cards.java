@@ -526,6 +526,197 @@ public class Cards extends JPanel {
     }
 
     // ==========================================
+    // STATIC SCENE RENDERING (used by video export)
+    // ==========================================
+
+    /**
+     * Renders one video frame: a 3D-tilted card centered on a canvas.
+     * nx/ny are in [-1, 1] and control the perspective tilt (like mouse position).
+     * shineProgress in [0, 1] sweeps a soft highlight down the card; < 0 disables.
+     */
+    public static BufferedImage renderCardScene(
+            BufferedImage source,
+            Color solidColor,
+            int canvasW,
+            int canvasH,
+            Color background,
+            double nx,
+            double ny,
+            double shineProgress
+    ) {
+        BufferedImage out = new BufferedImage(canvasW, canvasH, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g2 = out.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g2.setColor(background != null ? background : new Color(26, 26, 30));
+        g2.fillRect(0, 0, canvasW, canvasH);
+        drawCard(g2, source, solidColor, canvasW, canvasH, nx, ny, shineProgress, 0, 0, 1.0, 0.0, 1.0f);
+        g2.dispose();
+        return out;
+    }
+
+    /**
+     * Draws a single 3D card onto an existing canvas. Used for animated video frames.
+     */
+    public static void drawCard(
+            Graphics2D g2,
+            BufferedImage source,
+            Color solidColor,
+            int canvasW,
+            int canvasH,
+            double nx,
+            double ny,
+            double shineProgress,
+            double offsetX,
+            double offsetY,
+            double scale,
+            double rotDeg,
+            float alpha
+    ) {
+        if (alpha <= 0.01f) {
+            return;
+        }
+        Graphics2D g = (Graphics2D) g2.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, clamp(alpha, 0f, 1f)));
+
+        int cardH = Math.max(120, (int) Math.round(canvasH * 0.72 * scale));
+        int cardW = Math.max(90, (int) Math.round(cardH * (200.0 / 270.0)));
+        int pad = Math.max(24, (int) Math.round(cardW * 0.18));
+        int tiltPx = Math.max(10, (int) Math.round(cardW * 0.10));
+
+        double cx = canvasW / 2.0 + offsetX;
+        double cy = canvasH / 2.0 + offsetY;
+        double left = cx - cardW / 2.0;
+        double top = cy - cardH / 2.0;
+
+        double cnx = clamp(nx, -1.0, 1.0);
+        double cny = clamp(ny, -1.0, 1.0);
+        int dx = (int) Math.round(cnx * tiltPx);
+        int dy = (int) Math.round(cny * tiltPx);
+        int[] x = {dx, cardW - dx, cardW + dx, -dx};
+        int[] y = {dy, -dy, cardH + dy, cardH - dy};
+
+        g.translate(cx, cy);
+        g.rotate(Math.toRadians(rotDeg));
+        g.translate(-cardW / 2.0, -cardH / 2.0);
+
+        // Shadow
+        int shadowOffX = (int) Math.round(-cnx * 10);
+        int shadowOffY = 10 + (int) Math.round(Math.abs(cny) * 4);
+        Polygon shadow = new Polygon(
+                new int[]{x[0] + shadowOffX, x[1] + shadowOffX, x[2] + shadowOffX, x[3] + shadowOffX},
+                new int[]{y[0] + shadowOffY, y[1] + shadowOffY, y[2] + shadowOffY, y[3] + shadowOffY},
+                4
+        );
+        g.setColor(new Color(0, 0, 0, 50));
+        g.fillPolygon(shadow);
+        g.setColor(new Color(0, 0, 0, 25));
+        g.translate(2, 2);
+        g.fillPolygon(shadow);
+        g.translate(-2, -2);
+
+        Polygon card = new Polygon(x, y, 4);
+        if (source != null) {
+            BufferedImage warped = warpStatic(source, x, y, cardW, cardH, pad);
+            g.drawImage(warped, -pad, -pad, null);
+        } else {
+            Color fill = solidColor != null ? solidColor : new Color(50, 100, 180);
+            GradientPaint gp = new GradientPaint(0, 0, lighten(fill, 0.18f), 0, cardH, darken(fill, 0.22f));
+            g.setPaint(gp);
+            g.fillPolygon(card);
+        }
+
+        if (shineProgress >= 0.0 && shineProgress <= 1.0) {
+            Graphics2D sg = (Graphics2D) g.create();
+            sg.clip(card);
+            sg.rotate(Math.toRadians(-25), cardW / 2.0, cardH / 2.0);
+            int shineH = Math.max(30, cardH / 5);
+            int shineYPos = (int) Math.round(-shineH + shineProgress * (cardH + shineH * 2.0));
+            sg.setColor(new Color(255, 255, 255, 55));
+            sg.fillRect(-cardW, shineYPos, cardW * 3, shineH);
+            sg.dispose();
+        }
+
+        g.setColor(new Color(255, 255, 255, 235));
+        g.setStroke(new BasicStroke(Math.max(2f, cardW * 0.012f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.drawPolygon(card);
+        g.dispose();
+    }
+
+    private static double clamp(double v, double min, double max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    private static float clamp(float v, float min, float max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    private static Color lighten(Color c, float amount) {
+        float t = Math.max(0f, Math.min(1f, amount));
+        int r = Math.round(c.getRed() + (255 - c.getRed()) * t);
+        int g = Math.round(c.getGreen() + (255 - c.getGreen()) * t);
+        int b = Math.round(c.getBlue() + (255 - c.getBlue()) * t);
+        return new Color(r, g, b, c.getAlpha());
+    }
+
+    private static Color darken(Color c, float amount) {
+        float t = Math.max(0f, Math.min(1f, 1f - amount));
+        return new Color(Math.round(c.getRed() * t), Math.round(c.getGreen() * t), Math.round(c.getBlue() * t), c.getAlpha());
+    }
+
+    private static BufferedImage warpStatic(BufferedImage source, int[] x, int[] y, int cardW, int cardH, int pad) {
+        int outW = cardW + pad * 2;
+        int outH = cardH + pad * 2;
+        BufferedImage out = new BufferedImage(outW, outH, BufferedImage.TYPE_INT_ARGB);
+
+        double iw = source.getWidth() - 1.0;
+        double ih = source.getHeight() - 1.0;
+        double[][] s = {{0, 0}, {iw, 0}, {iw, ih}, {0, ih}};
+        double[][] d = {
+                {x[0] + pad, y[0] + pad},
+                {x[1] + pad, y[1] + pad},
+                {x[2] + pad, y[2] + pad},
+                {x[3] + pad, y[3] + pad}
+        };
+
+        double[][] a = homography(s, d);
+        double[][] inv = a == null ? null : inverse(a);
+        if (inv == null) {
+            return out;
+        }
+
+        int minX = outW, maxX = 0, minY = outH, maxY = 0;
+        for (int i = 0; i < 4; i++) {
+            minX = Math.min(minX, x[i] + pad);
+            maxX = Math.max(maxX, x[i] + pad);
+            minY = Math.min(minY, y[i] + pad);
+            maxY = Math.max(maxY, y[i] + pad);
+        }
+
+        int startY = Math.max(0, minY);
+        int endY = Math.min(outH - 1, maxY);
+        int startX = Math.max(0, minX);
+        int endX = Math.min(outW - 1, maxX);
+
+        for (int py = startY; py <= endY; py++) {
+            for (int px = startX; px <= endX; px++) {
+                double z = inv[2][0] * px + inv[2][1] * py + inv[2][2];
+                if (Math.abs(z) < 1e-6) continue;
+                double sx = (inv[0][0] * px + inv[0][1] * py + inv[0][2]) / z;
+                double sy = (inv[1][0] * px + inv[1][1] * py + inv[1][2]) / z;
+                if (sx >= 0 && sx <= iw && sy >= 0 && sy <= ih) {
+                    out.setRGB(px, py, sample(source, sx, sy));
+                }
+            }
+        }
+        return out;
+    }
+
+    // ==========================================
     // CLEANUP
     // ==========================================
 
