@@ -65,11 +65,11 @@ That little transformation is the reason for every feature below: the cards are 
 
 ### Output demo
 
-<video src="https://github.com/rintoji/Cardelle/raw/main/docs/cards-demo.mp4" controls playsinline preload="metadata" style="max-width: 100%; width: 100%;"></video>
+<img src="docs/cards-demo-preview.gif" width="100%" alt="Cardelle 3D card output demo">
 
-*Rendered by Cardelle — 3D card showcase synced to audio (use the player controls for timeline, play/pause, volume, and fullscreen).*
+*Rendered by Cardelle — 3D card showcase synced to audio.*
 
-**If the inline player doesn't show:** [▶ Watch / download the demo video](docs/cards-demo.mp4) (open the file on GitHub to play it).
+**Full video (with timeline, play/pause, volume, fullscreen):** [▶ Watch/download `cards-demo.mp4`](docs/cards-demo.mp4)
 
 ## Downloads
 
